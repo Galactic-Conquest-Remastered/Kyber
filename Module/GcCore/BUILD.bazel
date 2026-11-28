@@ -1,0 +1,18 @@
+# Galactic Conquest logic with no game dependency: wire parsers, kit id matching, IOI progression rules.
+
+cc_library(
+    name = "GcCore",
+    srcs = glob(["Source/*.cpp"]),
+    hdrs = glob(["Public/GcCore/*.h"]),
+    includes = ["Public"],
+    visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "GcCoreTest",
+    srcs = glob([
+        "Tests/*.cpp",
+        "Tests/*.h",
+    ]),
+    deps = [":GcCore"],
+)

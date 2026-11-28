@@ -1,0 +1,22 @@
+// Copyright Armchair Developers / Sean Kahler. Licensed under GPLv3.
+
+// Per-player revoked unlock bits on the server (GC campaign locks), for hooks that enforce them.
+
+#pragma once
+
+#include <cstdint>
+
+namespace Kyber
+{
+class DataContainer;
+class ServerPlayer;
+
+// True when the human player's revoked set holds this unlock bit.
+bool IsUnlockBitRevoked(const ServerPlayer* player, uint32_t bit);
+
+// The game's unlock bit index for an unlock asset (by instance guid), or -1.
+int32_t UnlockBitIndex(const DataContainer* unlock);
+
+// True when the unlock asset (by instance guid) maps to a bit the player has revoked.
+bool IsUnlockAssetRevoked(const ServerPlayer* player, const DataContainer* unlock);
+} // namespace Kyber
