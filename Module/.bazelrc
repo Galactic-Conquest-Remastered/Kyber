@@ -1,3 +1,6 @@
+# Build outside the user folder: compiled-in file paths would otherwise put the Windows username in Kyber.dll.
+startup --output_user_root=C:/bz
+
 build --cxxopt='/std:c++latest'
 build --cxxopt='/Zc:__cplusplus'
 build --copt=/wd4312 # gRPC warnings about pointer size
