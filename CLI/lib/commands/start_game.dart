@@ -281,8 +281,10 @@ class StartGameCommand extends Command<int> {
     // so Maxima can keep answering LSX. Leaving here shows Origin's language error.
     _logger.success('Kyber started');
 
-    _logger.info('Injecting Kyber from ${FileHelper.getModuleDirectory().path}/Kyber.dll...');
-    injectKyber(pid: pid, path: FileHelper.getModuleDirectory().path + "\\Kyber.dll");
+    // --module-path picks the module folder, as in start_server; without it, Kyber's shared folder.
+    final moduleFile = join(modulePath ?? FileHelper.getModuleDirectory().path, 'Kyber.dll');
+    _logger.info('Injecting Kyber from $moduleFile...');
+    injectKyber(pid: pid, path: moduleFile);
 
     sl.registerSingleton<MaximaGameInstance>(
       MaximaGameInstance(
