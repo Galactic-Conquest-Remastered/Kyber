@@ -45,7 +45,7 @@ bool ReinforcementLimits::ParseLine(const std::string& line)
         return false;
     }
 
-    KYBER_LOG(Info, "[ReinforcementLimits] GCR1 line parsed, entries=" << parsed->counts.size() << " marks=" << parsed->lockMarks.size()
+    KYBER_LOG(Debug, "[ReinforcementLimits] GCR1 line parsed, entries=" << parsed->counts.size() << " marks=" << parsed->lockMarks.size()
                                                                        << " first=" << (parsed->counts.empty() ? std::string() : parsed->counts.front().kit));
     const auto now = std::chrono::steady_clock::now();
     bool changed = false;

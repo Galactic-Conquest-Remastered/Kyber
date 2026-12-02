@@ -725,19 +725,19 @@ private:
         if (plan.max && ReadInt(slot.maxHash, slot.maxCache, value) && value != 0)
         {
             saved.max = value;
-            KYBER_LOG(Info, "[GCKitLim] relock max type=" << m_entityType << " kit=0x" << std::hex << slot.kitId << std::dec << " was=" << value
+            KYBER_LOG(Debug, "[GCKitLim] relock max type=" << m_entityType << " kit=0x" << std::hex << slot.kitId << std::dec << " was=" << value
                                                           << " write=" << WriteInt(slot.maxHash, slot.maxCache, 0));
         }
         if (plan.stage && ReadBoolInput(slot.stageHash, slot.stageCache, stage) && stage)
         {
             saved.stage = 1;
-            KYBER_LOG(Info, "[GCKitLim] relock stage type=" << m_entityType << " kit=0x" << std::hex << slot.kitId << std::dec
+            KYBER_LOG(Debug, "[GCKitLim] relock stage type=" << m_entityType << " kit=0x" << std::hex << slot.kitId << std::dec
                                                             << " write=" << WriteBoolInput(slot.stageHash, slot.stageCache, false));
         }
         if (plan.price && ReadInt(slot.priceHash, slot.priceCache, value) && value != kLockedPrice)
         {
             saved.price = value;
-            KYBER_LOG(Info, "[GCKitLim] relock price type=" << m_entityType << " kit=0x" << std::hex << slot.kitId << std::dec << " was=" << value
+            KYBER_LOG(Debug, "[GCKitLim] relock price type=" << m_entityType << " kit=0x" << std::hex << slot.kitId << std::dec << " was=" << value
                                                             << " write=" << WriteInt(slot.priceHash, slot.priceCache, kLockedPrice));
         }
     }
@@ -747,7 +747,7 @@ private:
     {
         if (saved.max >= 0 && !plan.max)
         {
-            KYBER_LOG(Info, "[GCKitLim] release max type=" << m_entityType << " kit=0x" << std::hex << slot.kitId << std::dec
+            KYBER_LOG(Debug, "[GCKitLim] release max type=" << m_entityType << " kit=0x" << std::hex << slot.kitId << std::dec
                                                            << " write=" << WriteInt(slot.maxHash, slot.maxCache, saved.max));
             saved.max = -1;
         }
@@ -803,7 +803,7 @@ private:
                 if (ReadInt(slot.maxHash, slot.maxCache, max) && max <= 0)
                 {
                     int32_t want = (std::max)(1, trackedIt->second.start);
-                    KYBER_LOG(Info, "[GCKitLim] max type=" << m_entityType << " kit=0x" << std::hex << slot.kitId << std::dec << " 0->" << want
+                    KYBER_LOG(Debug, "[GCKitLim] max type=" << m_entityType << " kit=0x" << std::hex << slot.kitId << std::dec << " 0->" << want
                                                            << " write=" << WriteInt(slot.maxHash, slot.maxCache, want));
                 }
             }

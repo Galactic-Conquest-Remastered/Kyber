@@ -556,7 +556,7 @@ bool ParseUnlockLine(const std::string& line)
         set.active = true;
         s_activeUnlockSets.fetch_add(1, std::memory_order_release);
     }
-    KYBER_LOG(Info, "[GCUnlockClient] team=" << parsed.team << " gen=" << set.generation << (parsed.replace ? " revoked=" : " totalRevoked=")
+    KYBER_LOG(Debug, "[GCUnlockClient] team=" << parsed.team << " gen=" << set.generation << (parsed.replace ? " revoked=" : " totalRevoked=")
                                              << set.bits.size());
     return true;
 }

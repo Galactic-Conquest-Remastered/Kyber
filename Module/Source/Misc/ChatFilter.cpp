@@ -202,7 +202,7 @@ void ChatSystemProcessIncomingMessageHk(ChatChannel channel, const char* message
         }
         else if (ReinforcementLimits::ParseLine(message))
         {
-            KYBER_LOG(Info, "[Chat] GCR1 parsed");
+            KYBER_LOG(Debug, "[Chat] GCR1 parsed");
             return;
         }
     }
