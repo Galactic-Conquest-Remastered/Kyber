@@ -48,9 +48,13 @@ class GetTokenCommand extends Command<int> {
 
     final authToken = await getAuthToken();
 
-    final kToken = await sl.get<KyberGRPCService>().getAuthToken(authToken);
+    // Same login the Kyber launcher does; its id and name are what a server sees for this player on join.
+    final login = await sl.get<KyberGRPCService>().login(authToken);
 
-    _logger.info('Kyber auth token: $kToken');
+    _logger
+      ..info('Kyber user id: ${login.id}')
+      ..info('Kyber user name: ${login.name}')
+      ..info('Kyber auth token: ${login.token}');
 
     return ExitCode.success.code;
   }
