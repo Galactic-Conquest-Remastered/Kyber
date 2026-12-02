@@ -10,6 +10,7 @@
 #include <Base/Log.h>
 #include <Utilities/StringUtils.h>
 #include <SDK/TypeInfo.h>
+#include <Core/ConsoleMethodStore.h>
 #include <Core/Program.h>
 #include <Utilities/MemoryUtils.h>
 #include <Utilities/PlatformUtils.h>
@@ -750,6 +751,16 @@ void SetActiveKitHk(ServerPlayerExtent* inst, uint32_t gpId, uint32_t unk0, uint
     trampoline(inst, gpId, unk0, vurId, skinInfoId);
 }
 
+// Registers process-lifetime copies of every console method array, because the engine's method table keeps the
+// caller's records forever and the server's settings arrays die with the server (joiner crash at exe 0x145446C80).
+void ConsoleRegistryRegisterConsoleMethodsHk(const char* groupName, ConsoleMethod* methods, int count)
+{
+    static auto trampoline = HookManager::Call(ConsoleRegistryRegisterConsoleMethodsHk);
+    const char* persistentGroup = groupName;
+    ConsoleMethod* persistent = ConsoleMethodStore::Persist(groupName, methods, count, &persistentGroup);
+    trampoline(persistentGroup, persistent, count);
+}
+
 void RegisterConsoleCommand(StaticConsoleMethodPtr_t func, const char* name, const char* description)
 {
     ConsoleMethod* method = new ConsoleMethod{ func, name, 0, description };
@@ -764,6 +775,7 @@ Console::Console()
     //HookManager::CreateHook(HOOK_OFFSET(0x1473295D0), OnCreateHelperHk);
     //HookManager::CreateHook(HOOK_OFFSET(0x140196CF0), SendStatProgressMessageCtorHk);
     HookManager::CreateHook(HOOK_OFFSET(0x1401A8980), ConsoleRegistryExecuteConsoleCommandHk);
+    HookManager::CreateHook(HOOK_OFFSET(0x1401B4EB0), ConsoleRegistryRegisterConsoleMethodsHk);
     AntTreeTrace::Install();
     Hook::ApplyQueuedActions();
 
