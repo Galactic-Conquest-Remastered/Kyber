@@ -12,6 +12,7 @@
 #include <Misc/ChatFilter.h>
 #include <Misc/ReinforcementText.h>
 #include <Misc/ReinforcementWidgets.h>
+#include <Misc/RoundOutcome.h>
 #include <Misc/UnlockCatalog.h>
 #include <Core/Memory.h>
 #include <Core/Sentry.h>
@@ -394,8 +395,18 @@ void MessageManagerDispatchMessageHk(void* inst, Message* message)
 
         if (g_program->m_scriptManager != nullptr)
         {
-            g_program->m_scriptManager->GetEventManager().Fire("Level:Complete");
+            // Level:Complete carries the mode's declared winner (1 or 2, 0 for a draw); nothing when none was declared.
+            const int outcome = RoundOutcome::Current();
+            if (outcome == RoundOutcome::kUnknown)
+            {
+                g_program->m_scriptManager->GetEventManager().Fire("Level:Complete");
+            }
+            else
+            {
+                g_program->m_scriptManager->GetEventManager().Fire("Level:Complete", outcome);
+            }
         }
+        RoundOutcome::Reset();
 
         // In GC mode (KYBER_DEV_PLUGIN_PATH set), match end returns players to the parked FrontEnd via the GC bridge instead of auto-reloading the map rotation.
         if (std::getenv("KYBER_DEV_PLUGIN_PATH") == nullptr)
@@ -408,6 +419,7 @@ void MessageManagerDispatchMessageHk(void* inst, Message* message)
     {
         KYBER_LOG(Info, "[Server] Server level loaded");
 
+        RoundOutcome::Reset();
         g_program->m_server->OnLevelLoaded();
     }
     else if (name == "ServerLevelSpawnEntitiesBeginMessage")
