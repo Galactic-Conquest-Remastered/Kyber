@@ -17,6 +17,8 @@
 #include <ixwebsocket/IXWebSocket.h>
 #include <ixwebsocket/IXNetSystem.h>
 
+#include <algorithm>
+
 #ifdef SIMULATE_OLD_PROXY
     #include <nlohmann/json.hpp>
 #endif
@@ -24,11 +26,12 @@
 namespace Kyber
 {
 WebSocket::WebSocket(std::string id, uint32_t index, std::shared_ptr<ReceiveQueue> queue)
-    : m_id(id)
-    , m_index(index)
-    , m_receiveQueue(queue)
-    , m_failedAttempts(0)
+    : m_state(std::make_shared<CallbackState>())
 {
+    m_state->id = std::move(id);
+    m_state->index = index;
+    m_state->failedAttempts = 0;
+    m_state->receiveQueue = std::move(queue);
     m_socket = std::make_shared<ix::WebSocket>();
 }
 
@@ -74,7 +77,7 @@ void WebSocket::Reconnect(const std::string& joinToken)
     headers["Authorization"] = joinToken;
     m_socket->setExtraHeaders(headers);
 
-    InterlockedExchange(&m_failedAttempts, 0);
+    m_state->failedAttempts = 0;
 
     Start();
 }
@@ -89,48 +92,49 @@ void WebSocket::Start()
     m_socket->setMinWaitBetweenReconnectionRetries(1);
     m_socket->setMaxWaitBetweenReconnectionRetries(3 * 1000);
 
-    m_socket->setOnMessageCallback([this](const ix::WebSocketMessagePtr& msg) { Receive(msg); });
+    // The callback belongs to m_socket, so the raw socket pointer lives as long as the callback does.
+    m_socket->setOnMessageCallback([state = m_state, socket = m_socket.get()](const ix::WebSocketMessagePtr& msg) {
+        Receive(*state, *socket, msg);
+    });
     m_socket->start();
 }
 
-void WebSocket::Receive(const ix::WebSocketMessagePtr& msg)
+// Handles one ix event on the socket's thread (or the closing thread): queues game packets, counts server closes.
+void WebSocket::Receive(CallbackState& state, ix::WebSocket& socket, const ix::WebSocketMessagePtr& msg)
 {
     switch (msg->type)
     {
     case ix::WebSocketMessageType::Message: {
         // Reset closes
-        if (InterlockedCompareExchange(&m_failedAttempts, 0, 0))
+        state.failedAttempts = 0;
+
+        if (msg->str.size() > sizeof(WebSocketMessage::data))
         {
-            InterlockedExchange(&m_failedAttempts, 0);
+            KYBER_LOG(Error, "[Network] Proxy Connection '" << state.id << "' received message larger than buffer size: " << msg->str.size());
+            return;
         }
 
         WebSocketMessage* message = new (FB_GLOBAL_ARENA) WebSocketMessage;
-        message->socketId = m_index;
+        message->socketId = state.index;
         message->timestamp = NetTick();
         message->size = msg->str.size();
-        if (message->size > sizeof(message->data))
-        {
-            KYBER_LOG(Error, "[Network] Proxy Connection '" << m_id << "' received message larger than buffer size: " << message->size);
-            return;
-        }
-        
         memcpy(message->data, msg->str.data(), message->size);
-        m_receiveQueue->enqueue(message);
+        state.receiveQueue->enqueue(message);
         break;
     }
     case ix::WebSocketMessageType::Open:
-        KYBER_LOG(Info, "[Network] Proxy Connection '" << m_id << "' Opened");
+        KYBER_LOG(Info, "[Network] Proxy Connection '" << state.id << "' Opened");
         break;
     case ix::WebSocketMessageType::Close: {
-        KYBER_LOG(Info, "[Network] Proxy Connection '" << m_id << "' Closed: " << msg->closeInfo.code << " " << msg->closeInfo.reason);
+        KYBER_LOG(Info, "[Network] Proxy Connection '" << state.id << "' Closed: " << msg->closeInfo.code << " " << msg->closeInfo.reason);
 
-        // Count how many closes we get
-        uint32_t failedAttempts = _InterlockedExchangeAdd(&m_failedAttempts, 1);
-        m_socket->setMinWaitBetweenReconnectionRetries((1 << failedAttempts) * 100);
+        // Count how many closes we get; the shift is capped so the wait stays defined.
+        uint32_t failedAttempts = std::min<uint32_t>(state.failedAttempts.fetch_add(1), 15);
+        socket.setMinWaitBetweenReconnectionRetries((1u << failedAttempts) * 100);
         break;
     }
     case ix::WebSocketMessageType::Error:
-        KYBER_LOG(Info, "[Network] Proxy Connection '" << m_id << "' Error: " << msg->errorInfo.http_status << " " << msg->errorInfo.reason);
+        KYBER_LOG(Info, "[Network] Proxy Connection '" << state.id << "' Error: " << msg->errorInfo.http_status << " " << msg->errorInfo.reason);
         break;
     case ix::WebSocketMessageType::Ping:
         break;

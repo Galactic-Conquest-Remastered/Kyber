@@ -41,20 +41,25 @@ public:
 
     const std::string& GetId() const
     {
-        return m_id;
+        return m_state->id;
     }
 
 private:
+    // What the ix thread's callback touches. The callback holds its own reference, so a moved or destroyed
+    // WebSocket (vector growth, the game deleting its UDPSocket mid-close) never leaves it pointing at freed memory.
+    struct CallbackState
+    {
+        std::string id;
+        uint32_t index;
+        std::atomic<uint32_t> failedAttempts; // Connects but server closes connection
+        std::shared_ptr<ReceiveQueue> receiveQueue;
+    };
+
     void Start();
 
-    void Receive(const ix::WebSocketMessagePtr& msg);
+    static void Receive(CallbackState& state, ix::WebSocket& socket, const ix::WebSocketMessagePtr& msg);
 
-    std::string m_id;
-    uint32_t m_index;
-
-    volatile uint32_t m_failedAttempts; // Connects but server closes connection 
-
+    std::shared_ptr<CallbackState> m_state;
     std::shared_ptr<ix::WebSocket> m_socket;
-    std::shared_ptr<ReceiveQueue> m_receiveQueue;
 };
 } // namespace Kyber

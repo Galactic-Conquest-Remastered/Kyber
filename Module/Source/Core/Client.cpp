@@ -32,6 +32,7 @@ Client::Client()
     , m_eventManager(new EventManager())
     , m_squadManager(new ClientSquadManager(m_eventManager))
     , m_gameplayManager(new ClientPlayerGameplayManager(m_eventManager))
+    , m_gcDataLines(new ClientGcDataLines(m_eventManager))
     , m_clientState(ClientState_None)
 {
     m_eventManager->RegisterListener<MainLoopInitJoinServerEvent>(this);
@@ -186,6 +187,8 @@ void Client::RequestLeaveServer()
     }
 }
 
+static bool DisconnectAsTheGameDoes();
+
 // Transitions an active client or hosted server session back to FrontEnd.
 void Client::ExecuteLeaveServer()
 {
@@ -211,6 +214,14 @@ void Client::ExecuteLeaveServer()
     {
         gameSettings->Level = const_cast<char*>(StringUtils::CopyWithArena("Levels/FrontEnd/FrontEnd"));
         gameSettings->DefaultLayerInclusion = const_cast<char*>(StringUtils::CopyWithArena(""));
+    }
+    // A client in a level leaves through the game's own disconnect handling (Ingame, LeaveIngame, LostConnection,
+    // Startup), which unloads the level before the connection goes. Forcing Startup first tore the connection down and
+    // then freed the level under actor callbacks still queued for the next frame, which crashed the return to FrontEnd.
+    // The host's own client takes the same path; its server stops at Startup, once the level is gone.
+    if ((hosting || m_connected) && m_clientState == ClientState_Ingame && DisconnectAsTheGameDoes())
+    {
+        return;
     }
     ChangeClientState(ClientState_Startup);
 }
@@ -291,6 +302,7 @@ __int64 ClientStateChangeHk(__int64 inst, ClientState currentClientState, Client
         ReinforcementText::ClearUi();
         ReinforcementWidgets::Clear();
         StarCardLevels::Clear();
+        GcDataLines::ResetClient();
 
         // g_program->m_console->UnregisterCommands();
         g_program->m_allowInteraction = false;
@@ -422,6 +434,24 @@ void ClientConnectionOnDisconnectedHk(__int64 inst)
     connBase->m_reason = reason;
     connBase->m_reasonText = reasonText;
     trampoline(inst);
+}
+
+// Runs the game's handler for a closed client connection on the live one, with a clean reason, so the client leaves
+// the way a dropped connection does. False when there is no client connection to close.
+static bool DisconnectAsTheGameDoes()
+{
+    ClientGameContext* context = ClientGameContext::Get();
+    OnlineManager* onlineManager = context != nullptr ? context->GetOnlineManager() : nullptr;
+    ClientConnection* connection = onlineManager != nullptr ? onlineManager->GetClientConnection() : nullptr;
+    if (connection == nullptr)
+    {
+        return false;
+    }
+    EngineConnection2* connBase = reinterpret_cast<EngineConnection2*>(connection);
+    connBase->m_reason = SecureReason_Ok;
+    connBase->m_reasonText = const_cast<char*>(StringUtils::CopyWithArena("", FB_CLIENT_ARENA));
+    ClientConnectionOnDisconnectedHk(reinterpret_cast<__int64>(connection) + 0x10);
+    return true;
 }
 
 void ClientConnectionSendMessageHk(void* inst, Message* message)

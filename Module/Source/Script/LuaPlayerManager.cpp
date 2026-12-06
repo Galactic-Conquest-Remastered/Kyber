@@ -923,6 +923,12 @@ static int ServerPlayerIndex(lua_State* L)
         lua_pushinteger(L, player->m_onlineId.m_nativeData);
         return 1;
     }
+    else if (key == "handle")
+    {
+        // The engine player's address: one value per client in the server, even for two clients on one account.
+        lua_pushinteger(L, static_cast<lua_Integer>(reinterpret_cast<uintptr_t>(player)));
+        return 1;
+    }
     else if (key == "team")
     {
         lua_pushinteger(L, player->m_teamId);

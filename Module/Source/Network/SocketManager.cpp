@@ -32,10 +32,15 @@ void SocketManager::BroadcastMessage(uint8_t* sendBuffer, int size)
     }
 }
 
+// Closes the sockets the game still holds and detaches them, so deleting one later does not reach this freed manager.
 void SocketManager::Destroy()
 {
     KYBER_LOG(Info, "[Network] Destroyed SocketManager [" << (int)m_direction << "]");
     CloseSockets();
+    for (UDPSocket* socket : m_sockets)
+    {
+        socket->m_creator = nullptr;
+    }
     delete this;
 }
 
@@ -63,12 +68,14 @@ UDPSocket* SocketManager::Listen(const char* name, bool blocking)
     if (port.empty() || !std::all_of(port.begin(), port.end(), ::isdigit))
     {
         KYBER_LOG(Error, "Invalid port number");
+        delete socket;
         return nullptr;
     }
 
     if (!socket->Listen(SocketAddr(address.c_str(), std::stoi(port)), blocking))
     {
         KYBER_LOG(Error, "Listen failed " << address << ":" << port);
+        delete socket;
         return nullptr;
     }
 

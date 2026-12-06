@@ -10,6 +10,7 @@
 #include <Voip/VoipManager.h>
 #include <Misc/SquadManager/ClientSquadManager.h>
 #include <Misc/PlayerGameplayManager.h>
+#include <Misc/GcDataLines.h>
 
 #include <mutex>
 #include <optional>
@@ -70,6 +71,7 @@ public:
     EventManager* m_eventManager;
     ClientSquadManager* m_squadManager;
     ClientPlayerGameplayManager* m_gameplayManager;
+    ClientGcDataLines* m_gcDataLines; // Takes GC data lines the server streams to this client.
 
     std::vector<ClientUpdatePassListener*> m_updatePassListeners;
 

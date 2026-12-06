@@ -135,6 +135,10 @@ public:
     UDPSocket(SocketCreator* creator, ProtocolDirection direction, SocketSpawnInfo info);
     virtual ~UDPSocket();
 
+    // The game frees the sockets it is handed, so they live in the game's arena whichever way it frees them.
+    static void* operator new(size_t size);
+    static void operator delete(void* memory);
+
     virtual bool Connect(const SocketAddr& address, bool blocking = false) override;
     virtual bool Listen(const SocketAddr& address, bool blocking = false) override;
     virtual bool Create(bool blocking = false) override;

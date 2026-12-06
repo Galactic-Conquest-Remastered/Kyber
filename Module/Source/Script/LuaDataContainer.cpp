@@ -841,6 +841,7 @@ LuaFBArrayData* LuaDataContainer::WrapFBArray(lua_State* L, const TypeInfo* elem
 
     userdata->value = arr;
     userdata->type = reinterpret_cast<ArrayTypeInfoData*>(elementType->typeInfoData)->elementType;
+    userdata->owned = false;
     return userdata;
 }
 
@@ -849,6 +850,8 @@ LuaValueTypeData* LuaDataContainer::WrapValueType(lua_State* L, const TypeInfo* 
     LuaValueTypeData* userdata = (LuaValueTypeData*)lua_newuserdata(L, sizeof(LuaValueTypeData));
     userdata->type = type;
     userdata->value = value;
+    // Lua userdata memory is not zeroed: a wrapper of game memory must never read as owned, or its GC frees game data.
+    userdata->owned = false;
     return userdata;
 }
 

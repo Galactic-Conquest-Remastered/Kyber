@@ -13,6 +13,7 @@
 #include <Utilities/StringUtils.h>
 #include <Entity/KyberSettings.h>
 #include <Misc/AiKitControl.h>
+#include <Misc/GcDataLines.h>
 #include <Misc/StarCardLevels.h>
 #include <Misc/Diagnostics/TickStats.h>
 
@@ -412,14 +413,28 @@ void Server::BroadcastMessage(const std::string& message, const std::string& use
     FB_SERVER_ARENA->free(dummyName);
 }
 
+// Sends one admin-chat line to a single player's client; GC data lines go over the event stream instead.
 void Server::SendChatMessage(ServerPlayer* player, const std::string& message)
 {
+    // Admin chat to one connection never reaches a remote client and can crash the host while a joiner connects.
+    if (GcDataLines::IsDataLine(message.c_str()))
+    {
+        GcDataLines::Queue(player, message);
+        return;
+    }
+
     ServerPlayer dummyPlayer;
     dummyPlayer.m_name = "";
     dummyPlayer.m_teamId = kServerTeamAdminMarker;
     memset(dummyPlayer.m_onlineId.m_id, 0, sizeof(OnlineId::m_id));
 
+    // A player who just joined can have no connection yet; sending then reads through null and kills the game.
     ServerConnection* serverConnection = GetServerGameContext()->m_serverPeer->GetConnectionForPlayer(player);
+    if (serverConnection == nullptr)
+    {
+        KYBER_LOG(Warning, "[Server] No connection for player '" << player->m_name << "', admin chat line skipped");
+        return;
+    }
     serverConnection->SendChatMessage(ChatChannel_Admin, message.c_str(), dummyPlayer.m_onlineId);
 }
 
@@ -685,6 +700,7 @@ void ServerUpdatePassPreFrameHk(void* inst, const UpdateParameters& params)
     t = TickStats::Add(true, TickStats::Section_Lua, t);
 
     StarCardLevels::Poll();
+    GcDataLines::Flush();
     GenericUpdateManager::Get().Call(UpdateType_Server_PreFrame, params);
     TickStats::Add(true, TickStats::Section_Generic, t);
 }

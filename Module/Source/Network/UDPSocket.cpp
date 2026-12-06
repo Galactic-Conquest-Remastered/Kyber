@@ -46,7 +46,42 @@ UDPSocket::UDPSocket(SocketCreator* creator, ProtocolDirection direction, Socket
     m_proxyQueue = std::make_shared<WebSocket::ReceiveQueue>();
 }
 
-UDPSocket::~UDPSocket() {}
+// The game deletes its sockets itself; leaving the creator's list keeps SocketManager::Destroy off freed memory.
+// The proxy connections stop (their threads join) before the members go, and packets still queued are freed.
+UDPSocket::~UDPSocket()
+{
+    KYBER_LOG(Info, "[Network] UDPSocket destroyed (creator " << (m_creator != nullptr ? "attached" : "gone") << ", proxies "
+                                                              << m_sockets.size() << ")");
+    if (m_creator != nullptr)
+    {
+        m_creator->Close(this);
+    }
+    for (WebSocket& proxy : m_sockets)
+    {
+        proxy.Close();
+    }
+    m_sockets.clear();
+    while (std::optional<WebSocketMessage*> message = m_proxyQueue->tryDequeue())
+    {
+        FB_GLOBAL_ARENA->del(*message);
+    }
+}
+
+// Allocates the socket in the game's global arena.
+void* UDPSocket::operator new(size_t size)
+{
+    return FB_GLOBAL_ARENA->alloc(size);
+}
+
+// Returns the socket's memory to the arena that holds it.
+void UDPSocket::operator delete(void* memory)
+{
+    if (memory == nullptr)
+    {
+        return;
+    }
+    ArenaMap::FindArenaForObject(memory, true)->free(memory);
+}
 
 void UDPSocket::Close()
 {
