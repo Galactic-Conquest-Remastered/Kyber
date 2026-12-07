@@ -7,6 +7,9 @@
 
 #include <grpcpp/support/status.h>
 
+#include <chrono>
+#include <thread>
+
 namespace Kyber
 {
 using grpc::ClientContext;
@@ -40,24 +43,34 @@ ServerBrowserAPI::ServerBrowserAPI(std::shared_ptr<Channel> channel, AsyncRPCMan
     , m_token(token)
 {}
 
+// Looks a server up. The API connection is long-lived: after a few idle minutes (a player waiting at the menu) the
+// remote end may have dropped it, and the first call then fails UNAVAILABLE ("Connection reset") while gRPC
+// reconnects. That call is tried again, twice at most, so a join after a long wait does not fail on it.
 std::optional<kyber_api::Server> ServerBrowserAPI::GetServer(const std::string& serverId) const
 {
-    ClientContext context;
-    context.AddMetadata("authorization", m_token);
-
+    constexpr int kAttempts = 3;
     ServerRequest request;
     request.set_id(serverId);
 
-    kyber_api::Server response;
-    Status status = m_stub->GetServer(&context, request, &response);
-
-    if (!status.ok())
+    for (int attempt = 1;; ++attempt)
     {
-        KYBER_LOG(Error, "[RPC] RPC error while getting server (" << status.error_message() << ")");
-        return std::nullopt;
-    }
+        ClientContext context;
+        context.AddMetadata("authorization", m_token);
 
-    return response;
+        kyber_api::Server response;
+        Status status = m_stub->GetServer(&context, request, &response);
+        if (status.ok())
+        {
+            return response;
+        }
+        if (status.error_code() != grpc::StatusCode::UNAVAILABLE || attempt >= kAttempts)
+        {
+            KYBER_LOG(Error, "[RPC] RPC error while getting server (" << status.error_message() << ")");
+            return std::nullopt;
+        }
+        KYBER_LOG(Warning, "[RPC] Getting server failed (" << status.error_message() << "), trying again");
+        std::this_thread::sleep_for(std::chrono::milliseconds(500 * attempt));
+    }
 }
 
 std::optional<std::string> ServerBrowserAPI::RegisterServer(const ServerCreationInfo& serverInfo, const std::string& serverId) const

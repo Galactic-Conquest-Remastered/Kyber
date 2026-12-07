@@ -8,11 +8,13 @@
 #include <Base/Version.h>
 #include <Core/DebugHooks.h>
 #include <Misc/Diagnostics/AntTreeTrace.h>
+#include <Misc/Diagnostics/ListenerWatch.h>
 #include <Misc/AiKitControl.h>
 #include <Misc/ChatFilter.h>
 #include <Misc/ReinforcementText.h>
 #include <Misc/ReinforcementWidgets.h>
 #include <Misc/RoundOutcome.h>
+#include <Misc/StaleListenerFix.h>
 #include <Misc/UnlockCatalog.h>
 #include <Core/Memory.h>
 #include <Core/Sentry.h>
@@ -851,6 +853,8 @@ void Program::Initialize()
     StreamManagerKyberEvent::InitializeHooks();
     ChatFilter::InitializeHooks();
     AntTreeTrace::Install();
+    ListenerWatch::Install();
+    StaleListenerFix::Install();
 
     m_server->Initialize();
     m_client->Initialize();
