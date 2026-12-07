@@ -97,7 +97,8 @@ class KyberGRPCService {
     }
 
     final response = await authClient.login(LoginRequest(token: token));
-    _token = response.token;
+    // The setter rebuilds the clients so later calls carry the new token.
+    this.token = response.token;
 
     return _token!;
   }
