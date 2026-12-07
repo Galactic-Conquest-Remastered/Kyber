@@ -42,6 +42,9 @@ enum class CardLock
 // Lock state of a star card ability for this client's side.
 CardLock AbilityLock(uint32_t abilityId);
 
+// Hash of the revoked set AbilityLock uses and the local team; 0 while no revoked set, team, or ability-to-bit map is ready.
+uint64_t LockSignature();
+
 // Drops the team levels (new client session).
 void Clear();
 

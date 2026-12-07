@@ -14,7 +14,9 @@
 #include <Misc/ReinforcementText.h>
 #include <Misc/ReinforcementWidgets.h>
 #include <Misc/StarCardLevels.h>
+#include <Misc/StarCardLoadout.h>
 #include <Misc/Diagnostics/TickStats.h>
+#include <Misc/Diagnostics/LoadoutProbe.h>
 
 #include <optional>
 
@@ -553,6 +555,8 @@ __int64 ClientUpdatePassPreFrameHk(void* inst, const UpdateParameters& params)
     t = TickStats::Add(false, TickStats::Section_Lua, t);
 
     StarCardLevels::Poll();
+    StarCardLoadout::Poll();
+    LoadoutProbe::Poll();
     GenericUpdateManager::Get().Call(UpdateType_Client_PreFrame, params);
     TickStats::Add(false, TickStats::Section_Generic, t);
     return result;

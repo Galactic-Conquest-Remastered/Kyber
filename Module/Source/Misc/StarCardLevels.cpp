@@ -635,6 +635,29 @@ void Clear()
     s_activeUnlockSets.store(0, std::memory_order_release);
 }
 
+uint64_t LockSignature()
+{
+    const int32_t team = LocalTeam();
+    if ((team != 1 && team != 2) || s_activeUnlockSets.load(std::memory_order_acquire) == 0 ||
+        !s_catalogReady.load(std::memory_order_acquire) || !s_unlockMapReady.load(std::memory_order_acquire))
+    {
+        return 0;
+    }
+    std::lock_guard<std::mutex> lock(s_unlockMutex);
+    const RevokedSet& tagged = s_revokedSets[team];
+    const RevokedSet& set = tagged.active ? tagged : s_revokedSets[0];
+    // Order-independent mix of the bits (the set is unordered), plus count and team so no ready state hashes to 0.
+    uint64_t sum = 0;
+    uint64_t mixed = 0;
+    for (uint32_t bit : set.bits)
+    {
+        const uint64_t h = (static_cast<uint64_t>(bit) + 1) * 0x9E3779B97F4A7C15ull;
+        sum += h;
+        mixed ^= h ^ (h >> 29);
+    }
+    return (sum ^ (mixed * 31) ^ (static_cast<uint64_t>(set.bits.size()) << 40) ^ static_cast<uint64_t>(team)) | 1;
+}
+
 void Poll()
 {
     if (!s_hooked.load(std::memory_order_relaxed))
