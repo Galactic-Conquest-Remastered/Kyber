@@ -18,6 +18,7 @@
 #include <Misc/Diagnostics/TickStats.h>
 #include <Misc/Diagnostics/LoadoutProbe.h>
 
+#include <atomic>
 #include <optional>
 
 namespace Kyber
@@ -191,6 +192,9 @@ void Client::RequestLeaveServer()
 
 static bool DisconnectAsTheGameDoes();
 
+// True from the game's handling of a closed client connection until the client next reaches Startup or Ingame.
+static std::atomic<bool> g_gameDisconnectSeen{false};
+
 // Transitions an active client or hosted server session back to FrontEnd.
 void Client::ExecuteLeaveServer()
 {
@@ -221,8 +225,18 @@ void Client::ExecuteLeaveServer()
     // Startup), which unloads the level before the connection goes. Forcing Startup first tore the connection down and
     // then freed the level under actor callbacks still queued for the next frame, which crashed the return to FrontEnd.
     // The host's own client takes the same path; its server stops at Startup, once the level is gone.
-    if ((hosting || m_connected) && m_clientState == ClientState_Ingame && DisconnectAsTheGameDoes())
+    // A client whose server already closed its connection (a host stopping its server as the round ends) is on that
+    // path already: a leave that lands then must not close it again or force Startup, or the level is freed under it.
+    // The Level setting above already points that path at FrontEnd.
+    const bool inLevel = m_clientState == ClientState_Ingame || m_clientState == ClientState_LeaveIngame ||
+                         m_clientState == ClientState_LostConnection;
+    if ((hosting || m_connected) && inLevel)
     {
+        if (g_gameDisconnectSeen.load() || m_clientState != ClientState_Ingame || !DisconnectAsTheGameDoes())
+        {
+            KYBER_LOG(Info, "[Client] Connection already closing (state " << static_cast<int>(m_clientState)
+                                                                         << "); the game's own disconnect returns to FrontEnd");
+        }
         return;
     }
     ChangeClientState(ClientState_Startup);
@@ -292,6 +306,17 @@ __int64 ClientStateChangeHk(__int64 inst, ClientState currentClientState, Client
     if (!server)
     {
         return trampoline(inst, currentClientState, lastClientState);
+    }
+
+    if (currentClientState == ClientState_StartLoadingLevel)
+    {
+        // A client that stays connected through a server's level change never passes Startup; log its next lines too.
+        GcDataLines::RestartReceiptLog();
+    }
+
+    if (currentClientState == ClientState_Startup || currentClientState == ClientState_Ingame)
+    {
+        g_gameDisconnectSeen = false;
     }
 
     if (currentClientState == ClientState_Startup)
@@ -430,6 +455,7 @@ void ClientConnectionOnDisconnectedHk(__int64 inst)
     }
 
     KYBER_LOG(Info, "[Client] Disconnected from server: " << std::hex << reason << " " << reasonText);
+    g_gameDisconnectSeen = true;
 
     g_program->GetAPI()->GetLauncherInterface()->OnServerDisconnect();
 

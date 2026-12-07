@@ -43,7 +43,7 @@ std::unordered_map<const ServerPlayer*, Pending> s_pending;
 // Bytes of a line not yet ended by '\n'. Touched only on the client thread.
 std::string s_partial;
 
-// Received lines logged this session, per kind; the log shows the first few of each. Touched only on the client thread.
+// Received lines logged this session or level, per kind; the log shows the first few of each. Touched only on the client thread.
 std::unordered_map<std::string, int> s_loggedByKind;
 
 // The player's connection when it carries the KyberEvent stream, else null.
@@ -198,6 +198,12 @@ bool Consume(const std::string& line)
 void ResetClient()
 {
     s_partial.clear();
+    RestartReceiptLog();
+}
+
+// Clears the per-kind receipt counts.
+void RestartReceiptLog()
+{
     s_loggedByKind.clear();
 }
 } // namespace GcDataLines

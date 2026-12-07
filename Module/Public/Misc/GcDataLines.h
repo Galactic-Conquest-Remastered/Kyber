@@ -48,6 +48,9 @@ bool Consume(const std::string& line);
 
 // Drops a partly received line; called when the client starts a new session.
 void ResetClient();
+
+// Restarts the receipt log, so each level a client loads logs its first lines of each kind.
+void RestartReceiptLog();
 } // namespace GcDataLines
 
 // Client listener that joins received chunks into lines and hands them to the limit stores.
