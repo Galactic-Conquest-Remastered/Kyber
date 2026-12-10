@@ -6,7 +6,7 @@
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:kyber_cli/gen/frb_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `create_maxima_instance`, `is_maxima_running`, `login`, `maxima`, `native_setup`
+// These functions are ignored because they are not marked as `pub`: `create_maxima_instance`, `is_maxima_running`, `legacy_exe_path`, `login`, `maxima`, `native_setup`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MANUAL_LOGIN_PATTERN`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `deref`, `initialize`, `send`
 
@@ -38,6 +38,9 @@ Future<void> loginWithToken({required String token}) =>
 
 Stream<(BigInt, BigInt)> downloadGame({required String downloadPath}) =>
     RustLib.instance.api.crateApiMaximaDownloadGame(downloadPath: downloadPath);
+
+Future<void> patchGameExe({required String gameDir}) =>
+    RustLib.instance.api.crateApiMaximaPatchGameExe(gameDir: gameDir);
 
 String getGameDir({required String gameSlug}) =>
     RustLib.instance.api.crateApiMaximaGetGameDir(gameSlug: gameSlug);

@@ -10,7 +10,7 @@ use maxima::{
 };
 
 use maxima::{
-    content::manager::QueuedGameBuilder, core::{clients::JUNO_PC_CLIENT_SECRET, endpoints::API_NUCLEUS_TOKEN}, util::{log::init_logger, registry::check_registry_validity}
+    content::{downloader::ZipDownloader, manager::QueuedGameBuilder}, core::{clients::JUNO_PC_CLIENT_SECRET, endpoints::API_NUCLEUS_TOKEN}, util::{log::init_logger, registry::check_registry_validity}
 };
 use log::{debug, error, info, warn, LevelFilter};
 use maxima::core::auth::context::AuthContext;
@@ -20,7 +20,9 @@ use maxima::core::clients::JUNO_PC_CLIENT_ID;
 use maxima::core::{launch, LockedMaxima, Maxima, MaximaEvent, MaximaOptionsBuilder};
 use maxima::core::launch::{LaunchMode, LaunchOptions};
 use maxima::core::service_layer::ServiceUserGameProduct;
+use maxima::core::library::OwnedOffer;
 use maxima::util::native::module_path;
+use maxima::util::hash::hash_file_crc32;
 use maxima::util::registry::read_game_path;
 use regex::Regex;
 use tokio::net::TcpListener;
@@ -99,7 +101,7 @@ pub async fn lsx_get_event_stream(pid: u32, game_sink: StreamSink<String>) {
 
 pub async fn start_game(
     game_slug: String,
-    game_path_override: Option<String>,
+    mut game_path_override: Option<String>,
     game_args: Option<Vec<String>>,
     user: Option<String>,
     pass: Option<String>,
@@ -110,7 +112,7 @@ pub async fn start_game(
     let launch_option = if dummy_user {
         LaunchMode::OnlineOffline(1035052.to_string(), user.unwrap(), pass.unwrap())
     } else {
-        let offer_id = {
+        let (offer_id, legacy) = {
             let mut maxima = maxima_arc.lock().await;
             let game = maxima.mut_library().game_by_base_slug(&game_slug).await;
             if game.is_err() {
@@ -123,9 +125,13 @@ pub async fn start_game(
             }
 
             let game = game.unwrap();
-            game.offer_id().to_owned()
+            let legacy = legacy_exe_path(&game).await;
+            (game.offer_id().to_owned(), legacy)
         };
 
+        if game_path_override.is_none() {
+            game_path_override = legacy;
+        }
         LaunchMode::Online(offer_id)
     };
 
@@ -342,6 +348,68 @@ pub async fn download_game(download_path: String, progress_sink: StreamSink<(usi
         drop(x);
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
+
+    Ok(())
+}
+
+const SWBF2_BUILD_ID: &str = "/shift/star_wars_battlefront/wshotfix/patch__ww_retail_denuvo/wshotfixpcpatch__ww_retail_denuvoproduction_4__win32_patch_retail_5404507718212_42952df2ca746424dae08508a9363ee16.zip";
+const SWBF2_EXE_NAME: &str = "starwarsbattlefrontii.exe";
+const LEGACY_EXE_PREFIX: &str = "kyber_";
+
+// The pre-update exe Kyber's module targets, beside the installed one; None (with a warning) when it is missing.
+async fn legacy_exe_path(game: &OwnedOffer) -> Option<String> {
+    let exe_path = match game.execute_path(false).await {
+        Ok(path) => path,
+        Err(error) => {
+            warn!("Could not resolve the game executable: {error}");
+            return None;
+        }
+    };
+    let exe_name = exe_path.file_name()?.to_string_lossy().into_owned();
+    let legacy = exe_path.with_file_name(format!("{LEGACY_EXE_PREFIX}{exe_name}"));
+    if legacy.exists() {
+        info!("Using the Kyber game executable {}", legacy.display());
+        return Some(legacy.to_string_lossy().into_owned());
+    }
+    warn!("{} is missing; run patch_game or start a game from the Kyber launcher once. Launching the installed executable.", legacy.display());
+    None
+}
+
+// Downloads the pre-update game exe from EA's build and installs it as kyber_<exe> in the game folder (upstream 2.0.0-beta10.3).
+pub async fn patch_game_exe(game_dir: String) -> anyhow::Result<()> {
+    let mut maxima = maxima().lock().await;
+    let offer_id = match maxima.mut_library().game_by_base_slug("star-wars-battlefront-2").await? {
+        Some(game) => game.offer_id().to_owned(),
+        None => bail!("Game not found"),
+    };
+
+    let url = maxima.content_manager().service().download_url(&offer_id, Some(SWBF2_BUILD_ID)).await?.url().to_owned();
+    drop(maxima);
+
+    let staging_dir = std::env::temp_dir().join("kyber_bf2_exe");
+    tokio::fs::remove_dir_all(&staging_dir).await.ok();
+
+    let downloader = ZipDownloader::new(&offer_id, &url, staging_dir.clone()).await?;
+    let Some(entry) = downloader.manifest().entries().iter().find(|e| e.name() == SWBF2_EXE_NAME) else {
+        bail!("{SWBF2_EXE_NAME} not found in build");
+    };
+
+    let target = PathBuf::from(game_dir).join(format!("{LEGACY_EXE_PREFIX}{SWBF2_EXE_NAME}"));
+    if target.exists() && hash_file_crc32(&target)? == *entry.crc32() {
+        info!("{} is already up to date", target.display());
+        return Ok(());
+    }
+
+    downloader.download_single_file(entry, None).await?;
+    let downloaded = staging_dir.join(SWBF2_EXE_NAME);
+    if hash_file_crc32(&downloaded)? != *entry.crc32() {
+        let _ = tokio::fs::remove_dir_all(&staging_dir).await;
+        bail!("Downloaded {SWBF2_EXE_NAME} is corrupt (CRC mismatch)");
+    }
+
+    tokio::fs::copy(&downloaded, &target).await?;
+    let _ = tokio::fs::remove_dir_all(&staging_dir).await;
+    info!("Installed {}", target.display());
 
     Ok(())
 }
