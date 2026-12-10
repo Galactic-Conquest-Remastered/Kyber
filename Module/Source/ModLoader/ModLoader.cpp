@@ -198,7 +198,6 @@ DatabasePartition* RuntimeDatabaseDomainFindPartitionFromGuidIncludingImportsHk(
     return partition;
 }
 
-
 static std::map<__int64, PendingChunk> s_pendingChunksMap;
 static std::map<Guid, ModifiedChunk> s_modifiedChunksMap;
 
@@ -214,15 +213,14 @@ uint64_t* ResourceManagerBeginChunkScatterReadHk(
     return trampoline(handleId, guid, a3, a4, a5, readItemCount, readItems, a8, a9);
 }
 
-uint64_t* ResourceManagerBeginChunkReadHk(
-    int* handleId, const Guid& guid, const void* buffer, int priority, int size, int bundleId, int a7)
+uint64_t* ResourceManagerBeginChunkReadHk(int* handleId, const Guid& guid, const void* buffer, int priority, int size, int bundleId, int a7)
 {
     static auto trampoline = HookManager::Call(ResourceManagerBeginChunkReadHk);
 
     if (s_modifiedChunksMap.count(guid))
     {
         KYBER_LOG(Info, "[ModLoader] Loading custom overridden chunk: " << guid.ToString() << " Size: " << size << " Priority: " << priority
-                                                            << " BundleId: " << bundleId << " a7: " << a7);
+                                                                        << " BundleId: " << bundleId << " a7: " << a7);
         ModifiedChunk& chunk = s_modifiedChunksMap[guid];
         PendingChunk pendingChunk{};
         *handleId = rand() % 100000;
@@ -421,6 +419,8 @@ bool ResourceManagerCompartmentOnBeginBundleHk(ResourceManager_Compartment* inst
     return trampoline(inst, bundleName, isReload);
 }
 
+static int g_deferredHandlerDepth = 0;
+
 void RunHandler(ContainerCreationInfo& info, CustomAssetHandlerLoadStage loadStage)
 {
     KYBER_LOG(Debug, "[ModLoader] Running deferred handler for " << info.name.c_str());
@@ -514,9 +514,9 @@ void RuntimeDatabaseDomainFetchNewlyLoadedPartitionsHk(void* inst, eastl::vector
     KYBER_LOG(Debug, "Resolving references for compartment");
 
     auto& queue = g_modLoader->m_deferredContainerCreationQueue;
-    for (auto it = queue.begin(); it != queue.end();)
+    for (size_t i = 0; i < queue.size(); i++)
     {
-        ContainerCreationInfo& info = *it;
+        ContainerCreationInfo& info = queue[i];
         bool found = false;
         for (const auto& partition : partitions)
         {
@@ -531,22 +531,21 @@ void RuntimeDatabaseDomainFetchNewlyLoadedPartitionsHk(void* inst, eastl::vector
 
         if (!found)
         {
-            ++it;
             continue;
         }
 
         void* deferredDomain = info.runtimeDatabaseDomain;
         if (info.referencesResolved || inst != deferredDomain)
         {
-            ++it;
             continue;
         }
 
-        KYBER_LOG(Debug, "Running stage [ReferencesResolved] handlers");
-        RunHandler(info, CustomAssetHandlerLoadStage_ReferencesResolved);
-
         info.referencesResolved = true;
-        KYBER_LOG(Debug, "Setting references as resolved");
+        ContainerCreationInfo infoCopy = info;
+        KYBER_LOG(Debug, "Running stage [ReferencesResolved] handlers");
+        g_deferredHandlerDepth++;
+        RunHandler(infoCopy, CustomAssetHandlerLoadStage_ReferencesResolved);
+        g_deferredHandlerDepth--;
     }
 }
 
@@ -571,6 +570,16 @@ void ResourceManagerCompartmentEndClearHk(ResourceManager_Compartment* inst)
 
     debugCompartments.erase(inst);
     g_modLoader->m_domainLoadedPartitions.erase(inst->m_domain);
+
+    auto& queue = g_modLoader->m_deferredContainerCreationQueue;
+    size_t before = queue.size();
+    queue.erase(eastl::remove_if(queue.begin(), queue.end(),
+                    [inst](const ContainerCreationInfo& info) { return info.runtimeDatabaseDomain == inst->m_domain; }),
+        queue.end());
+    if (queue.size() != before)
+    {
+        KYBER_LOG(Info, "[ModLoader] Dropped " << (before - queue.size()) << " stale deferred handler(s) for cleared compartment");
+    }
 
     KYBER_LOG(Debug, "Cleared resource compartment " << std::hex << inst);
 }
@@ -659,30 +668,28 @@ void ResourceManagerUpdateResourcesHk(void* inst, bool newTick, bool forced)
     static auto trampoline = HookManager::Call(ResourceManagerUpdateResourcesHk);
     trampoline(inst, newTick, forced);
 
-    static bool isRunningDeferredHandlers = false;
-    if (isRunningDeferredHandlers)
+    if (g_deferredHandlerDepth > 0)
     {
         return;
     }
 
-    isRunningDeferredHandlers = true;
-
     auto& queue = g_modLoader->m_deferredContainerCreationQueue;
-    for (auto it = queue.begin(); it != queue.end();)
+    for (size_t i = 0; i < queue.size();)
     {
-        ContainerCreationInfo& info = *it;
-        if (!info.referencesResolved)
+        if (!queue[i].referencesResolved)
         {
-            ++it;
+            ++i;
             continue;
         }
 
         KYBER_LOG(Debug, "Running stage [PostLoad] handlers");
+        // make copy just in case the queue is modified
+        ContainerCreationInfo info = std::move(queue[i]);
+        queue.erase(queue.begin() + i);
+        g_deferredHandlerDepth++;
         RunHandler(info, CustomAssetHandlerLoadStage_PostLoad);
-        queue.erase(it);
+        g_deferredHandlerDepth--;
     }
-
-    isRunningDeferredHandlers = false;
 }
 
 struct BundleLoadInfo
@@ -934,8 +941,8 @@ void MergeBundleManifest(BundleManifest& manifest)
         // if (!valid)
         {
             if (!valid)
-                KYBER_LOG(Error,
-                    "[ModLoader] Bundle " << platformBundleName << " had an invalid mod mapping from layout->bundle manifest! This is very bad!");
+                KYBER_LOG(Error, "[ModLoader] Bundle " << platformBundleName
+                                                       << " had an invalid mod mapping from layout->bundle manifest! This is very bad!");
 
             KYBER_LOG(Info, "[ModLoader] --- BEGIN BUNDLE AUDIT LOG - " + platformBundleName + " (" + std::to_string(bundleHash) + ") ---");
             for (int i = 0; i < auditLog.size(); ++i)
@@ -999,7 +1006,8 @@ void MergeLayoutManifest(LayoutManifest& manifest)
 
     KYBER_LOG(Info, "[ModLoader] Added new manifest chunks and bundles");
 
-    eastl::unordered_set<uint32_t> modified;
+    // combination of resource id & bundle hash
+    eastl::unordered_set<uint64_t> modified;
 
     for (auto& resource : g_modLoader->m_modResources)
     {
@@ -1023,8 +1031,7 @@ void MergeLayoutManifest(LayoutManifest& manifest)
                     continue;
                 }
 
-                uint32_t unique =
-                    StringUtils::HashQuickLower((std::to_string(resource.uniqueIdWithType) + "_" + std::to_string(entry.first)).c_str());
+                uint64_t unique = (static_cast<uint64_t>(resource.uniqueIdWithType) << 32) | static_cast<uint32_t>(entry.first);
                 if (modified.count(unique))
                 {
                     continue;
@@ -1054,8 +1061,8 @@ void MergeLayoutManifest(LayoutManifest& manifest)
                 {
                     continue;
                 }
-                uint32_t unique =
-                    StringUtils::HashQuickLower((std::to_string(resource.uniqueIdWithType) + "_" + std::to_string(entry.first)).c_str());
+
+                uint64_t unique = (static_cast<uint64_t>(resource.uniqueIdWithType) << 32) | static_cast<uint32_t>(entry.first);
                 if (modified.count(unique))
                 {
                     continue;
@@ -1085,8 +1092,7 @@ void MergeLayoutManifest(LayoutManifest& manifest)
                     continue;
                 }
 
-                uint32_t unique =
-                    StringUtils::HashQuickLower((std::to_string(resource.uniqueIdWithType) + "_" + std::to_string(entry.first)).c_str());
+                uint64_t unique = (static_cast<uint64_t>(resource.uniqueIdWithType) << 32) | static_cast<uint32_t>(entry.first);
                 if (modified.count(unique))
                 {
                     continue;
@@ -1394,6 +1400,27 @@ ModLoader::ModLoader(FileSuperBundleManager* superBundleManager, ModData modData
     Hook::ApplyQueuedActions();
 }
 
+// Function to keep track of unique ids between all of the
+// loaded resources. they just need to be different, so we
+// increment from list size.
+uint32_t GetResourceId(const ModResource& resource)
+{
+    static eastl::unordered_map<eastl::string, uint32_t> s_resourceIds;
+
+    eastl::string key = resource.GetNameWithType();
+    StringUtils::MakeLower(key.begin(), key.end());
+
+    auto it = s_resourceIds.find(key);
+    if (it != s_resourceIds.end())
+    {
+        return it->second;
+    }
+
+    uint32_t id = static_cast<uint32_t>(s_resourceIds.size());
+    s_resourceIds[key] = id;
+    return id;
+}
+
 void ModLoader::LoadMod(const eastl::string& fileName, const eastl::string& relativeFileName)
 {
     FILE* fp = fopen(fileName.c_str(), "rb");
@@ -1503,8 +1530,7 @@ void ModLoader::LoadMod(const eastl::string& fileName, const eastl::string& rela
         modResource.data.h32 = resource->h32;
         modResource.data.firstMip = resource->firstMip;
 
-        modResource.uniqueIdWithType =
-            StringUtils::HashQuickLower((std::to_string(modResource.type) + "_" + modResource.name.c_str()).c_str());
+        modResource.uniqueIdWithType = GetResourceId(modResource);
 
 #ifdef BUNDLE_AUDITS
         {
@@ -1616,6 +1642,7 @@ void ModLoader::FinalizeModLoads()
             continue;
         }
 
+        // continue if resource already exists in sources
         if (sources.find(resource.uniqueIdWithType) != sources.end())
         {
             continue;
