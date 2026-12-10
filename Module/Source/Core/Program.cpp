@@ -8,6 +8,7 @@
 #include <Base/Version.h>
 #include <Core/DebugHooks.h>
 #include <Misc/Diagnostics/AntTreeTrace.h>
+#include <Misc/Diagnostics/LimitsDump.h>
 #include <Misc/Diagnostics/ListenerWatch.h>
 #include <Misc/AiKitControl.h>
 #include <Misc/ChatFilter.h>
@@ -854,6 +855,7 @@ void Program::Initialize()
     ChatFilter::InitializeHooks();
     AntTreeTrace::Install();
     ListenerWatch::Install();
+    LimitsDump::Install();
     StaleListenerFix::Install();
 
     m_server->Initialize();

@@ -17,6 +17,7 @@
 #include <Misc/StarCardLoadout.h>
 #include <Misc/Diagnostics/TickStats.h>
 #include <Misc/Diagnostics/LoadoutProbe.h>
+#include <Misc/Diagnostics/JoinFaults.h>
 
 #include <atomic>
 #include <optional>
@@ -94,7 +95,7 @@ void Client::JoinServer(const std::string& id, std::string ip, uint16_t port, bo
     if (!id.empty())
     {
         auto server = g_program->GetAPI()->GetServerBrowser()->GetServer(id);
-        if (!server)
+        if (!server || JoinFaults::TakeLookupFailure())
         {
             KYBER_LOG(Error, "[Client] Server " << id << " not found, connection failed!");
             return;

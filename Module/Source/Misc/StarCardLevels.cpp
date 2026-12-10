@@ -18,6 +18,7 @@
 
 #include <Windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -656,6 +657,39 @@ uint64_t LockSignature()
         mixed ^= h ^ (h >> 29);
     }
     return (sum ^ (mixed * 31) ^ (static_cast<uint64_t>(set.bits.size()) << 40) ^ static_cast<uint64_t>(team)) | 1;
+}
+
+ClientState Snapshot()
+{
+    ClientState state;
+    state.localTeam = LocalTeam();
+    state.team1Level = s_team1Level.load(std::memory_order_relaxed);
+    state.team2Level = s_team2Level.load(std::memory_order_relaxed);
+    state.catalogReady = s_catalogReady.load(std::memory_order_acquire);
+    state.unlockMapReady = s_unlockMapReady.load(std::memory_order_acquire);
+    std::vector<uint32_t> cardBits;
+    {
+        std::lock_guard<std::mutex> lock(s_catalogMutex);
+        cardBits.reserve(s_abilityIdToBit.size());
+        for (const auto& entry : s_abilityIdToBit)
+        {
+            cardBits.push_back(entry.second);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(s_unlockMutex);
+        const int32_t team = state.localTeam;
+        const RevokedSet& tagged = s_revokedSets[team == 1 || team == 2 ? team : 0];
+        const RevokedSet& set = tagged.active ? tagged : s_revokedSets[0];
+        state.revokedBits.assign(set.bits.begin(), set.bits.end());
+        for (uint32_t bit : cardBits)
+        {
+            state.revokedCards += set.bits.count(bit) != 0 ? 1 : 0;
+        }
+    }
+    std::sort(state.revokedBits.begin(), state.revokedBits.end());
+    state.mappedCards = static_cast<uint32_t>(cardBits.size());
+    return state;
 }
 
 void Poll()

@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace Kyber
 {
@@ -45,6 +46,22 @@ CardLock AbilityLock(uint32_t abilityId);
 // Hash of the revoked set AbilityLock uses and the local team; 0 while no revoked set, team, or ability-to-bit map is ready.
 uint64_t LockSignature();
 
+// This client's applied star card limits, for the GC_LIMITS_DUMP test probe.
+struct ClientState
+{
+    int32_t localTeam = 0;
+    int team1Level = -1;
+    int team2Level = -1;
+    bool catalogReady = false;
+    bool unlockMapReady = false;
+    // Sorted revoked unlock bits of the set AbilityLock uses for the local team.
+    std::vector<uint32_t> revokedBits;
+    // Star cards with a known unlock bit, and how many of them that set revokes.
+    uint32_t mappedCards = 0;
+    uint32_t revokedCards = 0;
+};
+// Copies this client's local team, team levels, and effective revoked set.
+ClientState Snapshot();
 // Drops the team levels (new client session).
 void Clear();
 
