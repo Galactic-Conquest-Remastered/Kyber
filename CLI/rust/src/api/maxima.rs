@@ -4,10 +4,7 @@ use anyhow::bail;
 use lazy_static::lazy_static;
 
 #[cfg(windows)]
-use maxima::{
-    core::background_service::request_registry_setup,
-    util::service::{is_service_running, is_service_valid, register_service_user, start_service},
-};
+use maxima::core::background_service::request_registry_setup;
 
 use maxima::{
     content::{downloader::ZipDownloader, manager::QueuedGameBuilder}, core::{clients::JUNO_PC_CLIENT_SECRET, endpoints::API_NUCLEUS_TOKEN}, util::{log::init_logger, registry::check_registry_validity}
@@ -487,21 +484,16 @@ pub fn start_logger() {
     init_logger();
 }
 
+// Gets the Maxima service running and the registry set, reusing another Maxima install's registration (the Kyber
+// launcher's) when it is usable, so this CLI and that launcher do not take it over from each other.
 #[cfg(windows)]
 async fn native_setup() -> anyhow::Result<()> {
-    if !is_service_valid()? {
-        info!("Installing service...");
-        register_service_user()?;
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-    }
-
-    if !is_service_running()? {
-        info!("Starting service...");
-        start_service().await?;
-    }
+    crate::shared_service::ensure_service().await?;
     if let Err(err) = check_registry_validity() {
-        warn!("{}, fixing...", err);
-        request_registry_setup().await?;
+        if !crate::shared_service::registry_usable() {
+            warn!("{}, fixing...", err);
+            request_registry_setup().await?;
+        }
     }
 
     Ok(())
@@ -519,10 +511,16 @@ async fn native_setup() -> anyhow::Result<()> {
     Ok(())
 }
 
+// Injects the module through the Maxima service in use (falls back to this CLI's own service on Windows).
 #[cfg(not(target_os = "macos"))]
 pub async fn inject_kyber(path: String, pid: u32) -> anyhow::Result<()> {
-    use maxima::core::background_service::request_library_injection;
-    Ok(request_library_injection(pid, &path).await?)
+    #[cfg(windows)]
+    return crate::shared_service::inject(pid, &path).await;
+    #[cfg(not(windows))]
+    {
+        use maxima::core::background_service::request_library_injection;
+        Ok(request_library_injection(pid, &path).await?)
+    }
 }
 
 #[cfg(target_os = "macos")]

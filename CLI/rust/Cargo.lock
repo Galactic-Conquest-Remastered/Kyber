@@ -2133,6 +2133,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "windows-service",
+ "winreg 0.51.0",
  "zip",
 ]
 
