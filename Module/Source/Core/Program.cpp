@@ -17,6 +17,7 @@
 #include <Misc/RoundOutcome.h>
 #include <Misc/StaleListenerFix.h>
 #include <Misc/UnlockCatalog.h>
+#include <Persistence/UnlockMask.h>
 #include <Core/Memory.h>
 #include <Core/Sentry.h>
 #include <Hook/HookManager.h>
@@ -463,6 +464,7 @@ void MessageManagerDispatchMessageHk(void* inst, Message* message)
                 g_program->m_scriptManager->GetEventManager().Fire("ServerPlayer:Disconnect", msg->m_player);
             }
         }
+        ForgetRevokedUnlocks(msg->m_player);
     }
     else if (name == "ServerPlayerChatMessage")
     {

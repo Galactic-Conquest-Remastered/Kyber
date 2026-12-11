@@ -371,7 +371,7 @@ async fn legacy_exe_path(game: &OwnedOffer) -> Option<String> {
         info!("Using the Kyber game executable {}", legacy.display());
         return Some(legacy.to_string_lossy().into_owned());
     }
-    warn!("{} is missing; run patch_game or start a game from the Kyber launcher once. Launching the installed executable.", legacy.display());
+    warn!("{} is missing; start a game from the Kyber launcher once to get it. Launching the installed executable.", legacy.display());
     None
 }
 

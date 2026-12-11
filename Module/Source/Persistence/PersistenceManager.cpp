@@ -133,6 +133,12 @@ std::vector<uint32_t> RevokedUnlockBits(const ServerPlayer* player)
     return std::vector<uint32_t>(revoked.begin(), revoked.end());
 }
 
+void ForgetRevokedUnlocks(const ServerPlayer* player)
+{
+    std::lock_guard<std::mutex> lock(g_revokedMutex);
+    g_revokedUnlocks.erase(player);
+}
+
 bool IsUnlockBitRevoked(const ServerPlayer* player, uint32_t bit)
 {
     std::lock_guard<std::mutex> lock(g_revokedMutex);

@@ -15,6 +15,9 @@ class ServerPlayer;
 // The player's revoked unlock bits in ascending order (empty when none were set).
 std::vector<uint32_t> RevokedUnlockBits(const ServerPlayer* player);
 
+// Drops the player's revoked set when they leave, so a later player at the same address starts clean.
+void ForgetRevokedUnlocks(const ServerPlayer* player);
+
 // True when the human player's revoked set holds this unlock bit.
 bool IsUnlockBitRevoked(const ServerPlayer* player, uint32_t bit);
 
