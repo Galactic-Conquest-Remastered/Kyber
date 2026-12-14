@@ -98,11 +98,13 @@ std::atomic<int> s_changeLogs{ 0 };
 std::map<std::pair<int, uint32_t>, KitLimitationControl::KitLimitInfo> s_serverKitLimits;
 std::map<std::pair<int, int>, int32_t> s_serverGroupLimits;
 
-// One team's requested bot caps by kit id: each bot kit's alive max, and the alive max of the group holding a kit.
+// One team's requested bot caps by kit id: each bot kit's alive max, the alive max of the group holding a kit, and the
+// percent of its own battle-point price a bot kit costs.
 struct BotLimitRequest
 {
     std::unordered_map<uint32_t, int32_t> kitCaps;
     std::unordered_map<uint32_t, int32_t> groupCaps;
+    std::unordered_map<uint32_t, int32_t> pricePercents;
 };
 
 constexpr int kTeamSlots = 3; // Index 1 = Team1, index 2 = Team2.
@@ -1066,11 +1068,12 @@ private:
         return m_botIds;
     }
 
-    // Writes this team's requested bot caps into the entity's own limit copy, which the bot spawn check reads
+    // Writes this team's requested bot caps and prices into the entity's own limit copy, which the bot spawn check reads
     // (0x141BCB350): groups are a vector at entity+0x48/+0x50 (0x60 each, alive max at +0x00, rows vector at
-    // +0x08/+0x10), rows are 0x14 bytes (kit id +0x04, alive max +0x08). Writing the MaxCount inputs does not reach
-    // this copy. Only rows of bot-only kits are written, and a group only when none of its rows is a player kit of the
-    // team (IOI's bot groups also list other factions' bot kits).
+    // +0x08/+0x10), rows are 0x14 bytes (kit id +0x04, alive max +0x08, price +0x0C). Writing the MaxCount inputs does
+    // not reach this copy. Only rows of bot-only kits are written, and a group only when none of its rows is a player
+    // kit of the team (IOI's bot groups also list other factions' bot kits). A row's own price is kept the first time it
+    // is scaled and written back once its kit is no longer scaled.
     void ApplyBotLimits()
     {
         constexpr size_t kGroupsBegin = 0x48;
@@ -1081,6 +1084,7 @@ private:
         constexpr size_t kRowSize = 0x14;
         constexpr size_t kRowKit = 0x04;
         constexpr size_t kRowMax = 0x08;
+        constexpr size_t kRowPrice = 0x0C;
         if (m_team == 0)
         {
             return;
@@ -1090,7 +1094,7 @@ private:
             std::lock_guard<std::mutex> lock(s_botLimitsMutex);
             request = s_botLimits[m_team];
         }
-        if (request.kitCaps.empty() && request.groupCaps.empty())
+        if (request.kitCaps.empty() && request.groupCaps.empty() && request.pricePercents.empty() && m_botPrices.empty())
         {
             return;
         }
@@ -1110,6 +1114,7 @@ private:
         }
         int rowWrites = 0;
         int groupWrites = 0;
+        int priceWrites = 0;
         for (uint8_t* group = groups; group < groupsEnd; group += kGroupSize)
         {
             uint8_t* rows = nullptr;
@@ -1144,6 +1149,10 @@ private:
                 {
                     rowWrites++;
                 }
+                if (ApplyBotPrice(kit, row + kRowPrice, request.pricePercents))
+                {
+                    priceWrites++;
+                }
             }
             int32_t max = 0;
             if (noPlayerKit && groupCap >= 0 && TryReadPod(group, max) && max != groupCap && TryWritePod(group, groupCap))
@@ -1151,10 +1160,37 @@ private:
                 groupWrites++;
             }
         }
-        if ((rowWrites > 0 || groupWrites > 0) && s_botLimitLogs.fetch_add(1, std::memory_order_relaxed) < kMaxBotLimitLogs)
+        if ((rowWrites > 0 || groupWrites > 0 || priceWrites > 0) && s_botLimitLogs.fetch_add(1, std::memory_order_relaxed) < kMaxBotLimitLogs)
         {
-            KYBER_LOG(Info, "[GCKitLim] bot limits team=" << m_team << " rows=" << rowWrites << " groups=" << groupWrites);
+            KYBER_LOG(Info, "[GCKitLim] bot limits team=" << m_team << " rows=" << rowWrites << " groups=" << groupWrites << " prices=" << priceWrites);
         }
+    }
+
+    // Sets one bot-only row's price to its requested percent of the row's own price, or back to its own price when no
+    // percent is requested; true when it wrote.
+    bool ApplyBotPrice(uint32_t kit, uint8_t* priceField, const std::unordered_map<uint32_t, int32_t>& percents)
+    {
+        const auto percent = percents.find(kit);
+        const auto saved = m_botPrices.find(kit);
+        int32_t price = 0;
+        if (!TryReadPod(priceField, price))
+        {
+            return false;
+        }
+        if (percent == percents.end())
+        {
+            if (saved == m_botPrices.end())
+            {
+                return false;
+            }
+            const int32_t own = saved->second;
+            m_botPrices.erase(saved);
+            return price != own && TryWritePod(priceField, own);
+        }
+        const int32_t own = saved != m_botPrices.end() ? saved->second : price;
+        m_botPrices[kit] = own;
+        const int32_t want = static_cast<int32_t>(static_cast<int64_t>(own) * (std::max)(0, percent->second) / 100);
+        return price != want && TryWritePod(priceField, want);
     }
 
     // Publishes this team's base-game per-kit and per-group limits from the MaxCount and Price inputs, which neither
@@ -1232,6 +1268,7 @@ private:
     bool m_server = false;
     int m_team = 0; // KitLimitationEntityData.Team: 1 or 2, 0 when unreadable.
     uint64_t m_botLimitsGen = 0;
+    std::unordered_map<uint32_t, int32_t> m_botPrices; // Own price of each bot row whose price is scaled, by kit id.
     std::unordered_set<uint32_t> m_botIds;
     std::unordered_set<uint32_t> m_playerIds;
     std::chrono::steady_clock::time_point m_botIdsAt{};
@@ -1421,7 +1458,11 @@ KitLimitationControl::ServerLimitsSnapshot KitLimitationControl::SnapshotServerL
     return out;
 }
 
-void KitLimitationControl::SetBotLimits(int teamId, const std::unordered_map<std::string, int>& kitCaps, const std::unordered_map<std::string, int>& groupCaps)
+void KitLimitationControl::SetBotLimits(
+    int teamId,
+    const std::unordered_map<std::string, int>& kitCaps,
+    const std::unordered_map<std::string, int>& groupCaps,
+    const std::unordered_map<std::string, int>& pricePercents)
 {
     if (teamId < 1 || teamId >= kTeamSlots)
     {
@@ -1440,9 +1481,10 @@ void KitLimitationControl::SetBotLimits(int teamId, const std::unordered_map<std
         }
         return out;
     };
-    BotLimitRequest request{ byId(kitCaps), byId(groupCaps) };
+    BotLimitRequest request{ byId(kitCaps), byId(groupCaps), byId(pricePercents) };
     std::lock_guard<std::mutex> lock(s_botLimitsMutex);
-    if (request.kitCaps == s_botLimits[teamId].kitCaps && request.groupCaps == s_botLimits[teamId].groupCaps)
+    if (request.kitCaps == s_botLimits[teamId].kitCaps && request.groupCaps == s_botLimits[teamId].groupCaps &&
+        request.pricePercents == s_botLimits[teamId].pricePercents)
     {
         return;
     }

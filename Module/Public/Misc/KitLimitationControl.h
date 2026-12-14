@@ -48,8 +48,13 @@ void NoteSpawnCard(uint32_t kitId);
 ServerLimitsSnapshot SnapshotServerLimits(const std::vector<std::string>& assetPaths);
 
 // Sets one team's bot caps: kitCaps gives each bot kit's alive max, groupCaps the alive max of the group holding that
-// kit. Only rows of kits that are in the team's bot lists alone are written (groups only when every row is), so human
+// kit, and pricePercents the percent of its own battle-point price a bot kit costs (kits left out keep their price).
+// Only rows of kits that are in the team's bot lists alone are written (groups only when every row is), so human
 // limits never change. Written into the server entity's own limit copy, which the bot spawn check reads.
-void SetBotLimits(int teamId, const std::unordered_map<std::string, int>& kitCaps, const std::unordered_map<std::string, int>& groupCaps);
+void SetBotLimits(
+    int teamId,
+    const std::unordered_map<std::string, int>& kitCaps,
+    const std::unordered_map<std::string, int>& groupCaps,
+    const std::unordered_map<std::string, int>& pricePercents);
 } // namespace KitLimitationControl
 } // namespace Kyber

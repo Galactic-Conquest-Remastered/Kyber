@@ -255,15 +255,18 @@ static void ReadPathCaps(lua_State* L, int index, std::unordered_map<std::string
     }
 }
 
-// Console.SetBotLimits(teamId, kitCaps, groupCaps): per bot kit path, its alive max and the alive max of its group.
+// Console.SetBotLimits(teamId, kitCaps, groupCaps[, pricePercents]): per bot kit path, its alive max, the alive max of
+// its group, and the percent of its battle-point price it costs.
 static int ConsoleSetBotLimitsFunc(lua_State* L)
 {
     const int teamId = static_cast<int>(luaL_checkinteger(L, 1));
     std::unordered_map<std::string, int> kitCaps;
     std::unordered_map<std::string, int> groupCaps;
+    std::unordered_map<std::string, int> pricePercents;
     ReadPathCaps(L, 2, kitCaps);
     ReadPathCaps(L, 3, groupCaps);
-    KitLimitationControl::SetBotLimits(teamId, kitCaps, groupCaps);
+    ReadPathCaps(L, 4, pricePercents);
+    KitLimitationControl::SetBotLimits(teamId, kitCaps, groupCaps, pricePercents);
     return 0;
 }
 
