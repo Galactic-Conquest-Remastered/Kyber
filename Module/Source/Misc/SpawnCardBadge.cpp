@@ -1,8 +1,9 @@
 // Copyright Armchair Developers / MagixGames. Licensed under GPLv3.
 
-// Native "cur/total" reinforcement badge on each spawn-screen card ("X" for locked unlock-mode kits).
-// The card layer gets a plate and a text element cloned from the card's own price text, so the badge uses the game font,
-// scales, moves, fades and hides with the card. Works on the stock card and on mod variants (IOI, BF+) that keep its names.
+// Native reinforcement badges on each spawn-screen card: what players may still spawn ("7P", or "X" for a locked
+// unlock-mode kit) top-left, and what the team's bots may still spawn from their own pool ("3B") top-right.
+// The card layer gets plates and text elements cloned from the card's own price text, so the badges use the game font,
+// scale, move, fade and hide with the card. Works on the stock card and on mod variants (IOI, BF+) that keep its names.
 
 #define _WINSOCKAPI_
 #include <Misc/SpawnCardBadge.h>
@@ -40,6 +41,10 @@ constexpr const char* kBadgeTextName = "GcCardCount";
 constexpr const char* kBadgePlateName = "GcCardCountPlate";
 constexpr uint32_t kBadgeTextNameHash = 0x6C0C0002;  // Distinct from every stock InstanceNameHash we saw.
 constexpr uint32_t kBadgePlateNameHash = 0x6C0C0001;
+constexpr const char* kBotTextName = "GcCardBots";
+constexpr const char* kBotPlateName = "GcCardBotsPlate";
+constexpr uint32_t kBotTextNameHash = 0x6C0C0004;
+constexpr uint32_t kBotPlateNameHash = 0x6C0C0003;
 constexpr uint32_t kCharacterClassIdDataHash = 0x128f5f2f; // HashQuick("CharacterClassIdData")
 constexpr size_t kDataContainerHeader = 0x18;              // vtable, m_dcType, refcount, flags, compartment.
 constexpr float kStockCardSize = 112.0f;
@@ -49,6 +54,8 @@ constexpr float kTextColor[3] = { 0.867f, 0.906f, 0.925f }; // #dde7ec
 constexpr float kEmptyColor[3] = { 0.894f, 0.329f, 0.247f }; // #e4543f
 constexpr float kPlateAlpha = 0.9f;
 constexpr const char* kLockedMark = "X"; // Unlock-mode kit not bought yet.
+constexpr const char* kPlayerSuffix = "P";
+constexpr const char* kBotSuffix = "B";
 
 // "0" in GC_CARD_COUNTS turns the badge off.
 bool BadgeEnabled()
@@ -274,7 +281,52 @@ bool IsCardInput(const DataContainer* data)
     return s_cardInputData.count(data) != 0;
 }
 
-// Adds the plate and text to one spawn card layer. Returns false when the layer is not a spawn card.
+// One badge corner: its element names and where it sits on the card.
+struct BadgeSpec
+{
+    const char* plateName;
+    uint32_t plateHash;
+    const char* textName;
+    uint32_t textHash;
+    float anchorX; // 0 = left edge, 1 = right edge.
+    float offsetX; // Inset from that edge (negative from the right).
+};
+
+// Styles a cloned plate (square black chip, hidden until the card has a tracked count) and its text (the card's own
+// price font, centered on the plate) for one corner.
+void StyleBadge(DataContainer* plate, DataContainer* text, const BadgeSpec& spec, float badgeW, float badgeH, float inset)
+{
+    SetField(plate, "InstanceName", spec.plateName);
+    SetField(plate, "InstanceNameHash", spec.plateHash);
+    SetPair(plate, "Size", badgeW, badgeH);
+    SetPair(plate, "Anchor", spec.anchorX, 0.0f);
+    SetPair(plate, "Offset", spec.offsetX, inset);
+    SetPair(plate, "Position", 0.0f, 0.0f);
+    SetPair(plate, "Expansion", 0.0f, 0.0f);
+    SetField(plate, "UseSeparateCornerRoundness", false);
+    SetField(plate, "CornerRoundness", 0.0f);
+    SetField(plate, "RenderOnTopOffset", int32_t(6));
+    SetField(plate, "Alpha", kPlateAlpha);
+    SetField(plate, "Visible", false);
+    const float black[3] = { 0.0f, 0.0f, 0.0f };
+    SetColor(plate, black);
+
+    SetField(text, "InstanceName", spec.textName);
+    SetField(text, "InstanceNameHash", spec.textHash);
+    SetPair(text, "Size", badgeW, badgeH);
+    SetPair(text, "Anchor", spec.anchorX, 0.0f);
+    SetPair(text, "Offset", spec.offsetX, inset);
+    SetPair(text, "Position", 0.0f, 0.0f);
+    SetPair(text, "Expansion", 0.0f, 0.0f);
+    SetField(text, "RenderOnTopOffset", int32_t(7));
+    SetField(text, "OverflowPolicy", int32_t(6)); // UITextOverflowPolicy_ShrinkText
+    SetField(text, "MinimumFontSize", 10.0f);
+    SetField(text, "Alpha", 1.0f);
+    SetField(text, "Visible", true);
+    SetColor(text, kTextColor);
+}
+
+// Adds the player and bot badges to one spawn card layer. Returns false when the layer is not a spawn card.
 bool PatchCardLayer(DataContainer* layer)
 {
     FBArray<DataContainer*>* elements = ElementsOf(layer);
@@ -321,54 +373,36 @@ bool PatchCardLayer(DataContainer* layer)
 
     const float cardSize = GetPairX(FindByName(elements, "InputElement"), "Size", kStockCardSize);
     const float k = cardSize / kStockCardSize;
-    // Scales with the card (112 stock, 72 IOI) but never below what the 22px price font needs to stay readable.
-    const float badgeW = std::max(40.0f, 50.0f * k);
+    // Scales with the card (112 stock, 72 IOI); two chips per card, so each stays under half the card width (the font
+    // shrinks to fit on IOI's small cards).
+    const float badgeW = std::max(30.0f, 40.0f * k);
     const float badgeH = std::max(18.0f, 22.0f * k);
     const float inset = std::max(2.0f, 4.0f * k);
 
-    DataContainer* plate = CloneElement(plateTemplate);
-    DataContainer* text = CloneElement(textTemplate);
-    if (plate == nullptr || text == nullptr)
+    // Players top-left, bots top-right (anchor x 1, offset back in from the right edge).
+    const BadgeSpec specs[2] = {
+        { kBadgePlateName, kBadgePlateNameHash, kBadgeTextName, kBadgeTextNameHash, 0.0f, inset },
+        { kBotPlateName, kBotPlateNameHash, kBotTextName, kBotTextNameHash, 1.0f, -inset },
+    };
+    DataContainer* added[4] = {};
+    for (int i = 0; i < 2; i++)
     {
-        KYBER_LOG(Warning, "[GCCardBadge] element clone failed; no badge");
-        return false;
+        added[i * 2] = CloneElement(plateTemplate);
+        added[i * 2 + 1] = CloneElement(textTemplate);
+        if (added[i * 2] == nullptr || added[i * 2 + 1] == nullptr)
+        {
+            KYBER_LOG(Warning, "[GCCardBadge] element clone failed; no badge");
+            return false;
+        }
+        StyleBadge(added[i * 2], added[i * 2 + 1], specs[i], badgeW, badgeH, inset);
     }
 
-    // Plate: square black chip in the card's top-left corner, hidden until the card has a tracked count.
-    SetField(plate, "InstanceName", kBadgePlateName);
-    SetField(plate, "InstanceNameHash", kBadgePlateNameHash);
-    SetPair(plate, "Size", badgeW, badgeH);
-    SetPair(plate, "Anchor", 0.0f, 0.0f); // Top-left: the locked-in checkmark owns the top-right corner.
-    SetPair(plate, "Offset", inset, inset);
-    SetPair(plate, "Position", 0.0f, 0.0f);
-    SetPair(plate, "Expansion", 0.0f, 0.0f);
-    SetField(plate, "UseSeparateCornerRoundness", false);
-    SetField(plate, "CornerRoundness", 0.0f);
-    SetField(plate, "RenderOnTopOffset", int32_t(6));
-    SetField(plate, "Alpha", kPlateAlpha);
-    SetField(plate, "Visible", false);
-    const float black[3] = { 0.0f, 0.0f, 0.0f };
-    SetColor(plate, black);
-
-    // Text: the card's own price font, centered on the plate.
-    SetField(text, "InstanceName", kBadgeTextName);
-    SetField(text, "InstanceNameHash", kBadgeTextNameHash);
-    SetPair(text, "Size", badgeW, badgeH);
-    SetPair(text, "Anchor", 0.0f, 0.0f);
-    SetPair(text, "Offset", inset, inset);
-    SetPair(text, "Position", 0.0f, 0.0f);
-    SetPair(text, "Expansion", 0.0f, 0.0f);
-    SetField(text, "RenderOnTopOffset", int32_t(7));
-    SetField(text, "OverflowPolicy", int32_t(6)); // UITextOverflowPolicy_ShrinkText
-    SetField(text, "MinimumFontSize", 10.0f);
-    SetField(text, "Alpha", 1.0f);
-    SetField(text, "Visible", true);
-    SetColor(text, kTextColor);
-
     const uint32_t before = CountOf(elements);
-    elements->extend(2);
-    elements->m_data[before] = plate;
-    elements->m_data[before + 1] = text;
+    elements->extend(4);
+    for (int i = 0; i < 4; i++)
+    {
+        elements->m_data[before + i] = added[i];
+    }
     KYBER_LOG(Info, "[GCCardBadge] badge added to spawn card layer=" << layer << " card=" << cardSize << " elements " << before << "->"
                                                                      << CountOf(elements));
     return true;
@@ -384,6 +418,7 @@ class GcCardInput;
 std::vector<GcCardSource*> s_sources;
 std::vector<GcBadgeText*> s_texts;
 std::unordered_map<const void*, GcBadgeToggle*> s_plateByBus;
+std::unordered_map<const void*, GcBadgeToggle*> s_botPlateByBus;
 std::unordered_map<const void*, GcCardInput*> s_inputByBus;
 
 // CharacterId of the object at p, probing safely: p itself, then the pointer it holds, then a PropertyWrapper's object slot (+24).
@@ -642,13 +677,14 @@ private:
     bool m_hasState = false;
 };
 
-// Writes "cur/total" into one card's badge text.
+// Writes one card's player or bot count into its badge text.
 class GcBadgeText : public KyberEntity<DataContainer>
 {
 public:
-    // Registers the text for the badge updater.
-    GcBadgeText(NativeEntity* entity, DataContainer* data)
+    // Registers the text for the badge updater; bots is true for the top-right bot count.
+    GcBadgeText(NativeEntity* entity, DataContainer* data, bool bots)
         : KyberEntity<DataContainer>(entity, data)
+        , m_bots(bots)
     {
         std::lock_guard<std::recursive_mutex> lock(s_cardMutex);
         s_texts.push_back(this);
@@ -711,6 +747,12 @@ public:
         return m_textReady;
     }
 
+    // True for the bot count badge.
+    bool IsBots() const
+    {
+        return m_bots;
+    }
+
 private:
     // Creates the Text (and Color) writers once the native types exist.
     bool EnsureWriters()
@@ -743,6 +785,7 @@ private:
     bool m_tried = false;
     bool m_hasState = false;
     bool m_lastEmpty = false;
+    bool m_bots = false;
     std::string m_lastText;
 };
 
@@ -787,15 +830,27 @@ public:
             const bool known = kit != s_kitByBus.end();
             const bool tracked = known && KitLimitationControl::CountFor(kit->second, cur, start);
             const ReinforcementLimits::Mode mode = known ? KitLimitationControl::ModeFor(kit->second) : ReinforcementLimits::Mode::Count;
-            if (tracked && mode == ReinforcementLimits::Mode::Locked && cur <= 0)
+            const bool lockedMark = tracked && mode == ReinforcementLimits::Mode::Locked && cur <= 0;
+            if (text->IsBots())
+            {
+                int bots = 0;
+                const bool shown = tracked && !lockedMark && KitLimitationControl::BotsFor(kit->second, bots);
+                text->Show(shown ? std::to_string(std::max(0, bots)) + kBotSuffix : std::string(), shown && bots <= 0);
+                const auto plate = s_botPlateByBus.find(bus);
+                if (plate != s_botPlateByBus.end())
+                {
+                    plate->second->SetShown(shown);
+                }
+                continue;
+            }
+            if (lockedMark)
             {
                 // Unlock mode, not bought: X instead of 0.
                 text->Show(kLockedMark, true);
             }
             else if (tracked)
             {
-                // A kit with no budget reads "0", not "0/0".
-                text->Show(start > 0 ? std::to_string(std::max(0, cur)) + "/" + std::to_string(start) : std::string("0"), cur <= 0);
+                text->Show(std::to_string(std::max(0, cur)) + kPlayerSuffix, cur <= 0);
             }
             else
             {
@@ -840,28 +895,36 @@ KyberEntityBase* CreateCardSource(EntityManager* entityManager, NativeEntity* en
     return source;
 }
 
-// Creator for TextElementData: wraps only our badge text.
+// Creator for TextElementData: wraps only our badge texts.
 KyberEntityBase* CreateBadgeText(EntityManager* entityManager, NativeEntity* entity, DataContainer* data)
 {
     (void)entityManager;
     const char* name = InstanceName(data);
-    if (name == nullptr || std::strcmp(name, kBadgeTextName) != 0)
+    if (name == nullptr)
     {
         return nullptr;
     }
-    return new GcBadgeText(entity, data);
+    if (std::strcmp(name, kBadgeTextName) == 0)
+    {
+        return new GcBadgeText(entity, data, false);
+    }
+    return std::strcmp(name, kBotTextName) == 0 ? new GcBadgeText(entity, data, true) : nullptr;
 }
 
-// Creator for RectangleElementData: wraps only our badge plate.
+// Creator for RectangleElementData: wraps only our badge plates.
 KyberEntityBase* CreateBadgePlate(EntityManager* entityManager, NativeEntity* entity, DataContainer* data)
 {
     (void)entityManager;
     const char* name = InstanceName(data);
-    if (name == nullptr || std::strcmp(name, kBadgePlateName) != 0)
+    if (name == nullptr)
     {
         return nullptr;
     }
-    return new GcBadgeToggle(entity, data, s_plateByBus);
+    if (std::strcmp(name, kBadgePlateName) == 0)
+    {
+        return new GcBadgeToggle(entity, data, s_plateByBus);
+    }
+    return std::strcmp(name, kBotPlateName) == 0 ? new GcBadgeToggle(entity, data, s_botPlateByBus) : nullptr;
 }
 
 // Creator for InputElementData: wraps only spawn card inputs (other menus have InputElements too).

@@ -37,11 +37,19 @@ struct ReinforcementLockMark
     std::string kit;
 };
 
+// One "kit:B<n>" entry: how many of the kit the team's bots may still spawn from their own pool.
+struct ReinforcementBotCount
+{
+    std::string kit;
+    int bots = 0;
+};
+
 // Every valid entry of one GCR1 line, in line order; malformed entries are skipped.
 struct ReinforcementLine
 {
     std::vector<ReinforcementCount> counts;
     std::vector<ReinforcementLockMark> lockMarks;
+    std::vector<ReinforcementBotCount> botCounts;
 };
 
 // Parses a GCR1 line; nullopt when the line lacks the prefix or is longer than kReinforcementMaxLineLength.

@@ -37,6 +37,9 @@ using ServerLimitsSnapshot = std::unordered_map<int, TeamLimits>;
 // Current and starting count for a KitLimitation kit id (CharacterId); false when GCR1 does not track it.
 bool CountFor(uint32_t kitId, int& cur, int& start);
 
+// What the team's bots may still spawn of a kit id from their own pool; false when GCR1 sends no bot count for it.
+bool BotsFor(uint32_t kitId, int& bots);
+
 // Unlock-mode mark for a kit id; Count when GCR1 sent no "L" mark for it.
 ReinforcementLimits::Mode ModeFor(uint32_t kitId);
 

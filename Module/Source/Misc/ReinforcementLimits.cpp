@@ -67,7 +67,18 @@ bool ReinforcementLimits::ParseLine(const std::string& line)
                 {
                     changed = true;
                 }
+                const int bots = it->second.bots;
                 it->second = entry;
+                it->second.bots = bots;
+            }
+        }
+        for (const GcCore::ReinforcementBotCount& bots : parsed->botCounts)
+        {
+            auto it = s_store.find(bots.kit);
+            if (it != s_store.end() && it->second.bots != bots.bots)
+            {
+                it->second.bots = bots.bots;
+                changed = true;
             }
         }
         for (const GcCore::ReinforcementLockMark& mark : parsed->lockMarks)

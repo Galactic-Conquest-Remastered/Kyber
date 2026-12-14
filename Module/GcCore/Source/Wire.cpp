@@ -71,6 +71,24 @@ bool ParseLockMark(std::string_view entry, ReinforcementLockMark& out)
     out.kit = std::string(entry.substr(0, colon));
     return true;
 }
+
+// Splits "<kit>:B<bots>" at the last colon (kit names may contain colons).
+bool ParseBotCount(std::string_view entry, ReinforcementBotCount& out)
+{
+    const size_t colon = entry.rfind(':');
+    if (colon == std::string_view::npos || colon == 0 || colon + 1 >= entry.size() || entry[colon + 1] != 'B')
+    {
+        return false;
+    }
+    int bots = 0;
+    if (!ParseCount(entry.substr(colon + 2), bots))
+    {
+        return false;
+    }
+    out.kit = std::string(entry.substr(0, colon));
+    out.bots = bots;
+    return true;
+}
 } // namespace
 
 std::optional<ReinforcementLine> ParseReinforcementLine(std::string_view line)
@@ -93,6 +111,7 @@ std::optional<ReinforcementLine> ParseReinforcementLine(std::string_view line)
             const std::string_view text = line.substr(pos, end - pos);
             ReinforcementCount count;
             ReinforcementLockMark mark;
+            ReinforcementBotCount bots;
             if (ParseCountEntry(text, count))
             {
                 parsed.counts.push_back(std::move(count));
@@ -100,6 +119,10 @@ std::optional<ReinforcementLine> ParseReinforcementLine(std::string_view line)
             else if (ParseLockMark(text, mark))
             {
                 parsed.lockMarks.push_back(std::move(mark));
+            }
+            else if (ParseBotCount(text, bots))
+            {
+                parsed.botCounts.push_back(std::move(bots));
             }
         }
         pos = end + 1;

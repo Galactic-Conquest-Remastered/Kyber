@@ -36,6 +36,18 @@ GC_TEST(ReinforcementLineSkipsMalformedEntries)
     GC_CHECK_EQ(line->lockMarks.size(), size_t{ 0 });
 }
 
+GC_TEST(ReinforcementLineParsesBotCountsAfterTheirKits)
+{
+    const auto line = ParseReinforcementLine("GCR1|Kits/Death:2:5|Kits/Death:B3|Mod:Kits/X:B12|Kits/Y:B|Kits/Z:Bx|:B1|Kits/W:B-1");
+    GC_CHECK_EQ(line->counts.size(), size_t{ 1 });
+    GC_CHECK_EQ(line->botCounts.size(), size_t{ 2 });
+    GC_CHECK_EQ(line->botCounts[0].kit, std::string("Kits/Death"));
+    GC_CHECK_EQ(line->botCounts[0].bots, 3);
+    GC_CHECK_EQ(line->botCounts[1].kit, std::string("Mod:Kits/X"));
+    GC_CHECK_EQ(line->botCounts[1].bots, 12);
+    GC_CHECK_EQ(line->lockMarks.size(), size_t{ 0 });
+}
+
 GC_TEST(ReinforcementLineRejectsOtherPrefixesAndLongLines)
 {
     GC_CHECK(!ParseReinforcementLine("GCS1|1:2").has_value());

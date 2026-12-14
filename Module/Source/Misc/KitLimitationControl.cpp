@@ -1409,6 +1409,18 @@ bool KitLimitationControl::CountFor(uint32_t kitId, int& cur, int& start)
     return true;
 }
 
+bool KitLimitationControl::BotsFor(uint32_t kitId, int& bots)
+{
+    std::lock_guard<std::mutex> lock(s_trackedMutex);
+    auto it = s_tracked.find(kitId);
+    if (it == s_tracked.end() || it->second.bots < 0)
+    {
+        return false;
+    }
+    bots = it->second.bots;
+    return true;
+}
+
 // Unlock-mode mark for one kit id from the last GCR1 rebuild.
 ReinforcementLimits::Mode KitLimitationControl::ModeFor(uint32_t kitId)
 {

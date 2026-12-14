@@ -3,7 +3,7 @@
 #pragma once
 
 // Client-side store of per-kit reinforcement counts fed by "GCR1|" admin chat lines.
-// Entries are "kit:cur:start" counts, plus "kit:L" marks for unlock-mode kits not bought yet.
+// Entries are "kit:cur:start" counts, "kit:L" marks for unlock-mode kits not bought yet, and "kit:B<n>" bot pool counts.
 
 #include <chrono>
 #include <string>
@@ -20,6 +20,7 @@ public:
         int cur = 0;
         int start = 0;
         std::chrono::steady_clock::time_point updatedAt{};
+        int bots = -1; // What the team's bots may still spawn from their own pool; -1 when no pool is shown.
     };
 
     // Spawn mode mark for a kit: count (no mark) or locked (unlock-mode kit not bought).
